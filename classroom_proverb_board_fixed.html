@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>상황에 맞게 표현해요 - 실시간 교실 칠판 보드</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap');
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      background-color: #f1f5f9;
+    }
+    .blackboard-bg {
+      background-color: #1e3d2f;
+      background-image: radial-gradient(#2d5c47 15%, transparent 20%),
+                        radial-gradient(#2d5c47 15%, transparent 20%);
+      background-size: 8px 8px;
+      background-position: 0 0, 4px 4px;
+    }
+    .pulse-amber {
+      animation: pulse-amber-effect 2s infinite;
+    }
+    @keyframes pulse-amber-effect {
+      0%, 100% { border-color: #f59e0b; box-shadow: 0 0 0 0px rgba(245, 158, 11, 0.4); }
+      50% { border-color: #fbbf24; box-shadow: 0 0 0 10px rgba(245, 158, 11, 0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between">
+
+  <div id="toast-container" class="fixed top-5 right-5 z-[100] space-y-2 pointer-events-none"></div>
+
+  <div id="confirm-modal" class="fixed inset-0 bg-black/70 flex items-center justify-center z-[90] p-4 hidden">
+    <div class="bg-white rounded-3xl w-full max-w-md p-6 space-y-6 shadow-2xl">
+      <div class="text-center space-y-3">
+        <div class="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center text-3xl mx-auto">
+          <i class="fa-solid fa-circle-question"></i>
+        </div>
+        <h3 class="text-xl font-bold text-slate-800" id="confirm-title">알림</h3>
+        <p class="text-slate-500 text-sm leading-relaxed whitespace-pre-wrap" id="confirm-message">진행하시겠습니까?</p>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <button id="confirm-cancel-btn" class="py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl transition-all">취소</button>
+        <button id="confirm-ok-btn" class="py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-all">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="firebase-notice" class="bg-amber-50 border-b border-amber-200 py-2.5 px-4 hidden">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-sm text-amber-800">
+      <div class="flex items-center gap-2">
+        <span class="flex h-2 w-2 relative">
+          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+          <span class="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+        </span>
+        <p><strong>[체험 모드]</strong> Firebase가 연결되지 않아 <strong>이 브라우저 안에서 시뮬레이션</strong>됩니다. 실제 기기 연동법은 하단의 가이드를 참고하세요.</p>
+      </div>
+    </div>
+  </div>
+
+  <main class="flex-grow flex items-center justify-center p-4">
+
+    <!-- 1. HOME -->
+    <div id="view-home" class="w-full max-w-4xl grid md:grid-cols-2 gap-8 my-8">
+      <div class="bg-white rounded-[2rem] p-8 md:p-12 shadow-xl hover:shadow-2xl transition-all duration-300 border border-slate-100 flex flex-col justify-between items-center text-center gap-6 group">
+        <div class="w-28 h-28 rounded-full bg-amber-100 flex items-center justify-center text-5xl transition-transform duration-500 group-hover:scale-110">🧑‍🏫</div>
+        <div>
+          <h2 class="text-2xl md:text-3xl font-bold text-slate-800 mb-3">교실 칠판 보드</h2>
+          <p class="text-slate-500 text-sm md:text-base leading-relaxed">전자칠판·프로젝터 화면용입니다.<br>아이들의 답변을 모아 실시간으로 발표를 진행하고 내용을 확인합니다.</p>
+        </div>
+        <button onclick="openPasswordModal()" class="w-full py-4 bg-[#f29f05] hover:bg-[#d68b00] active:scale-[0.98] transition-all text-white font-bold rounded-2xl text-lg flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20">
+          칠판 화면 열기 <i class="fa-solid fa-arrow-right"></i>
+        </button>
+      </div>
+      <div class="bg-white rounded-[2rem] p-8 md:p-12 shadow-xl hover:shadow-2xl transition-all duration-300 border border-slate-100 flex flex-col justify-between items-center text-center gap-6 group">
+        <div class="w-28 h-28 rounded-full bg-indigo-100 flex items-center justify-center text-5xl transition-transform duration-500 group-hover:scale-110">📱</div>
+        <div>
+          <h2 class="text-2xl md:text-3xl font-bold text-slate-800 mb-3">개인 태블릿 (학생)</h2>
+          <p class="text-slate-500 text-sm md:text-base leading-relaxed">학생들이 개별 패드에서 참여합니다.<br>이름 입력 후 속담 문제를 선택해 알맞은 정답을 빈칸에 채워 넣습니다.</p>
+        </div>
+        <button onclick="switchView('student-login')" class="w-full py-4 bg-[#4a3aff] hover:bg-[#3426db] active:scale-[0.98] transition-all text-white font-bold rounded-2xl text-lg flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/20">
+          패드 참여하기 <i class="fa-solid fa-arrow-right"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. STUDENT LOGIN -->
+    <div id="view-student-login" class="w-full max-w-md bg-white rounded-3xl p-8 shadow-xl border border-slate-100 hidden">
+      <div class="text-center mb-6">
+        <span class="inline-block px-3 py-1 bg-indigo-50 text-indigo-600 rounded-full text-xs font-semibold mb-2">4단원: 상황에 맞게 표현해요</span>
+        <h2 class="text-2xl font-bold text-slate-800">이름을 입력해요</h2>
+        <p class="text-slate-400 text-sm mt-1">교과서 활동에 사용할 이름을 작성해 주세요.</p>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">이름 또는 모둠명</label>
+          <input type="text" id="student-name-input" placeholder="예: 홍길동, 1모둠"
+            class="w-full px-4 py-3.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-lg"
+            onkeypress="if(event.key === 'Enter') startStudentSession()">
+        </div>
+        <button onclick="startStudentSession()" class="w-full py-4 bg-[#4a3aff] hover:bg-[#3426db] text-white font-bold rounded-xl text-lg transition-all shadow-md">입장하기</button>
+        <button onclick="switchView('home')" class="w-full py-2.5 text-slate-400 hover:text-slate-600 text-sm font-medium transition-all">
+          <i class="fa-solid fa-arrow-left mr-1"></i> 처음 화면으로
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. STUDENT WORKSPACE -->
+    <div id="view-student-workspace" class="w-full max-w-3xl space-y-6 hidden">
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex justify-between items-center">
+        <div class="flex items-center gap-4">
+          <div class="w-12 h-12 rounded-xl bg-orange-100 flex items-center justify-center text-2xl shadow-inner border border-orange-200">🐱</div>
+          <div>
+            <h3 class="font-bold text-lg text-slate-800 flex items-center gap-2"><span id="student-display-name"></span></h3>
+            <p class="text-indigo-600 text-xs font-semibold">창의적인 생각으로 빈칸을 완성하세요!</p>
+          </div>
+        </div>
+        <button onclick="exitStudentSession()" class="text-xs font-bold text-slate-500 hover:text-rose-500 px-3.5 py-2.5 border border-slate-200 rounded-lg transition-all bg-slate-50 flex items-center gap-1.5 shadow-sm">
+          <i class="fa-solid fa-arrow-right-from-bracket"></i> 처음 화면으로 나가기
+        </button>
+      </div>
+
+      <div class="space-y-2">
+        <h4 class="text-sm font-bold text-slate-500 flex items-center gap-1.5 px-1">📚 속담 선택</h4>
+        <div id="proverb-selector-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+
+      <div class="bg-white rounded-3xl shadow-lg border border-indigo-100 overflow-hidden">
+        <div class="bg-indigo-50/50 border-b border-indigo-100 px-6 py-4">
+          <p class="text-sm font-bold text-indigo-700 flex items-center gap-2" id="selected-proverb-header">1번 속담</p>
+        </div>
+        <div class="p-6 md:p-8 space-y-6">
+          <div id="lock-status-banner" class="hidden bg-rose-50 border border-rose-200 rounded-xl p-4 text-rose-800 text-sm flex items-center gap-3">
+            <i class="fa-solid fa-lock text-lg"></i>
+            <div>
+              <p class="font-bold">제출이 마감되었습니다.</p>
+              <p class="text-rose-600 text-xs mt-0.5">선생님이 칠판에서 답변을 마감했습니다. 수정할 수 없습니다.</p>
+            </div>
+          </div>
+          <div id="success-status-banner" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-emerald-800 text-sm flex justify-between items-center">
+            <div class="flex items-center gap-3">
+              <i class="fa-solid fa-circle-check text-lg text-emerald-500"></i>
+              <div>
+                <p class="font-bold">칠판에 이름이 등록되었습니다!</p>
+                <p class="text-emerald-600 text-xs mt-0.5">칠판 보드에 답변이 안전하게 올라갔습니다. 마감 전까지 수정할 수 있어요.</p>
+              </div>
+            </div>
+            <span class="text-xs bg-emerald-100 text-emerald-800 py-1 px-2.5 rounded-full font-bold">제출완료</span>
+          </div>
+
+          <div class="py-8 px-4 flex flex-wrap justify-center items-center gap-x-2 gap-y-4 text-2xl md:text-4xl font-extrabold text-slate-800 text-center select-none bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
+            <span id="interactive-prefix">금강산도</span>
+            <span id="interactive-blank" class="inline-block px-5 py-1.5 border-2 border-indigo-200 rounded-2xl bg-indigo-50/30 text-slate-300 min-w-[120px] max-w-[200px] truncate text-center text-xl md:text-3xl tracking-wider transition-all duration-200">?</span>
+            <span id="interactive-suffix">이다</span>
+          </div>
+
+          <div class="text-center">
+            <div id="proverb-definition-box" class="p-4 bg-slate-50 border border-slate-200/60 rounded-2xl text-sm font-medium text-slate-600 max-w-lg mx-auto leading-relaxed shadow-inner"></div>
+          </div>
+
+          <div class="space-y-4 max-w-md mx-auto">
+            <div class="relative">
+              <input type="text" id="student-blank-input" placeholder="빈칸에 들어갈 단어를 입력하세요" maxlength="20"
+                class="w-full px-6 py-4 rounded-full border-2 border-indigo-200 focus:border-indigo-500 focus:outline-none focus:ring-0 text-center text-lg font-bold placeholder:text-slate-300 transition-all shadow-inner bg-slate-50/50"
+                oninput="onStudentInput()">
+            </div>
+            <button id="submit-btn" onclick="submitProverb()" class="w-full py-4 bg-[#4a3aff] hover:bg-[#3426db] text-white font-bold rounded-2xl text-lg transition-all shadow-lg shadow-indigo-500/20 flex items-center justify-center gap-2">
+              <span>칠판으로 전송하기 🚀</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. TEACHER BLACKBOARD -->
+    <div id="view-teacher" class="w-full max-w-6xl blackboard-bg rounded-[2.5rem] p-6 md:p-8 shadow-2xl border-8 border-[#3d2712] relative overflow-hidden hidden">
+      <div class="absolute top-0 left-0 right-0 h-2 bg-gradient-to-b from-black/20 to-transparent"></div>
+      <div class="flex flex-col md:flex-row justify-between items-center gap-4 border-b border-white/20 pb-6 mb-6">
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <span class="px-2.5 py-0.5 bg-emerald-500 text-white rounded text-xs font-bold">국어 4단원</span>
+            <span class="text-white/60 text-sm">상황에 맞게 표현해요</span>
+          </div>
+          <h1 class="text-2xl md:text-3xl font-bold text-white tracking-wide">💡 속담·관용어 칠판 보드</h1>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="bg-white/10 text-white px-4 py-2.5 rounded-xl border border-white/10 text-sm font-semibold flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            제출 인원: <span id="teacher-stats" class="text-emerald-300 font-bold">0</span>명
+          </div>
+          <button onclick="openProverbSettingsModal()" class="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 px-4 py-2.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2">
+            <i class="fa-solid fa-gears"></i> 속담 설정판
+          </button>
+          <button id="lock-toggle-btn" onclick="toggleSubmissionLock()" class="bg-[#f29f05]/20 hover:bg-[#f29f05]/30 text-amber-300 border border-[#f29f05]/30 px-4 py-2.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2">
+            <i class="fa-solid fa-unlock" id="lock-icon"></i> <span id="lock-text">답변 수집 중</span>
+          </button>
+          <button onclick="showResetConfirmModal()" class="bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 px-4 py-2.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2">
+            <i class="fa-solid fa-trash-can"></i> 전체 칠판 청소
+          </button>
+          <button onclick="exitTeacherSession()" class="bg-white/5 hover:bg-white/10 text-white/70 px-3 py-2.5 rounded-xl text-sm transition-all border border-white/5">나가기</button>
+        </div>
+      </div>
+      <div class="min-h-[400px] flex flex-col justify-between">
+        <div id="blackboard-empty" class="flex flex-col items-center justify-center text-center py-20 text-white/30 space-y-4">
+          <i class="fa-solid fa-chalkboard-user text-7xl opacity-50"></i>
+          <div>
+            <p class="text-xl font-bold">아직 제출한 학생이 없습니다.</p>
+            <p class="text-sm">학생들이 태블릿으로 이름을 입력하고 답안을 제출하면 여기에 카드가 실시간으로 나타납니다.</p>
+          </div>
+        </div>
+        <div id="student-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 hidden"></div>
+        <div class="mt-8 pt-4 border-t border-white/10 text-white/40 text-xs flex justify-between items-center">
+          <p><i class="fa-solid fa-info-circle mr-1"></i> 학생 이름을 클릭하면 답변을 칠판에 크게 띄워 함께 확인할 수 있습니다.</p>
+          <p>교실 환경전용 인터랙티브 보드 v2.3</p>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- TEACHER PASSWORD MODAL -->
+  <!-- [버그수정 1] password-modal-card에 opacity-0 추가 → 열릴 때 fade-in 애니메이션 정상 작동 -->
+  <div id="password-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 hidden">
+    <div class="bg-white rounded-[2rem] w-full max-w-sm p-6 md:p-8 shadow-2xl space-y-6 relative transform scale-95 opacity-0 transition-all duration-300" id="password-modal-card">
+      <button onclick="closePasswordModal()" class="absolute top-6 right-6 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-all">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+      <div class="text-center space-y-2">
+        <div class="w-16 h-16 bg-amber-100 text-[#f29f05] rounded-full flex items-center justify-center text-3xl mx-auto shadow-inner">
+          <i class="fa-solid fa-lock"></i>
+        </div>
+        <h3 class="text-2xl font-black text-slate-800">교사 비밀번호</h3>
+        <p class="text-slate-400 text-xs">보드를 활성화하려면 비밀번호를 입력하세요.</p>
+      </div>
+      <div class="space-y-1">
+        <input type="password" id="password-input" readonly maxlength="4"
+          class="w-full text-center text-3xl tracking-[1.5rem] font-black py-3 rounded-2xl border-2 border-slate-200 bg-slate-50 focus:outline-none"
+          placeholder="••••">
+      </div>
+      <div class="grid grid-cols-3 gap-3">
+        <button onclick="pressPin('1')" class="py-4 bg-slate-50 hover:bg-slate-100 active:scale-95 rounded-2xl font-bold text-xl text-slate-700 border border-slate-100 transition-all">1</button>
+        <button onclick="pressPin('2')" class="py-4 bg-slate-50 hover:bg-slate-100 active:scale-95 rounded-2xl font-bold text-xl text-slate-700 border border-slate-100 transition-all">2</button>
+        <button onclick="pressPin('3')" class="py-4 bg-slate-50 hover:bg-slate-100 active:scale-95 rounded-2xl font-bold text-xl text-slate-700 border border-slate-100 transition-all">3</button>
+        <button onclick="pressPin('4')" class="py-4 bg-slate-50 hover:bg-slate-100 active:scale-95 rounded-2xl font-bold text-xl text-slate-700 border border-slate-100 transition-all">4</button>
+        <button onclick="pressPin('5')" class="py-4 bg-slate-50 hover:bg-slate-100 active:scale-95 rounded-2xl font-bold text-xl text-slate-700 border border-slate-100 transition-all">5</button>
+        <button onclick="pressPin('6')" class="py-4 bg-slate-50 hover:bg-slate-100 active:scale-95 rounded-2xl font-bold text-xl text-slate-700 border border-slate-100 transition-all">6</button>
+        <button onclick="pressPin('7')" class="py-4 bg-slate-50 hover:bg-slate-100 active:scale-95 rounded-2xl font-bold text-xl text-slate-700 border border-slate-100 transition-all">7</button>
+        <button onclick="pressPin('8')" class="py-4 bg-slate-50 hover:bg-slate-100 active:scale-95 rounded-2xl font-bold text-xl text-slate-700 border border-slate-100 transition-all">8</button>
+        <button onclick="pressPin('9')" class="py-4 bg-slate-50 hover:bg-slate-100 active:scale-95 rounded-2xl font-bold text-xl text-slate-700 border border-slate-100 transition-all">9</button>
+        <button onclick="pressPin('C')" class="py-4 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-2xl font-bold text-lg transition-all flex items-center justify-center"><i class="fa-solid fa-delete-left"></i></button>
+        <button onclick="pressPin('0')" class="py-4 bg-slate-50 hover:bg-slate-100 active:scale-95 rounded-2xl font-bold text-xl text-slate-700 border border-slate-100 transition-all">0</button>
+        <button onclick="checkPassword()" class="py-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-2xl font-bold text-lg transition-all flex items-center justify-center shadow-lg shadow-emerald-500/20">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRESENTATION POPUP MODAL -->
+  <div id="viewer-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 hidden">
+    <div class="bg-white rounded-[2.5rem] w-full max-w-3xl shadow-2xl overflow-hidden relative transform scale-95 opacity-0 transition-all duration-300" id="viewer-modal-card">
+      <div class="h-4 bg-gradient-to-r from-amber-400 via-orange-500 to-indigo-600"></div>
+      <button onclick="closeViewer()" class="absolute top-6 right-6 w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-all z-10">
+        <i class="fa-solid fa-xmark text-lg"></i>
+      </button>
+      <div class="p-8 md:p-12 space-y-8">
+        <div class="flex justify-between items-start">
+          <div class="flex items-center gap-4">
+            <div class="w-16 h-16 rounded-2xl bg-indigo-50 flex items-center justify-center text-3xl shadow-inner border border-indigo-100">💡</div>
+            <div>
+              <span class="text-xs font-bold text-indigo-600 tracking-wider uppercase bg-indigo-50 px-3 py-1 rounded-full">학생 답변 발표</span>
+              <h4 class="text-2xl font-black text-slate-800 mt-1" id="modal-student-name">김철수 학생</h4>
+            </div>
+          </div>
+          <div class="pr-12 text-right">
+            <span class="text-sm font-extrabold text-indigo-600 bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-100" id="modal-proverb-id">1번 속담 선택함</span>
+          </div>
+        </div>
+        <div class="bg-slate-50 border border-slate-100 rounded-3xl p-6 md:p-8 relative min-h-[200px] flex items-center justify-center">
+          <span class="absolute top-4 left-6 text-slate-200 text-6xl font-serif select-none">"</span>
+          <p class="text-xl md:text-3xl font-extrabold text-slate-800 text-center leading-relaxed whitespace-pre-wrap px-4" id="modal-proverb-content">금강산도 [ 식후경 ] 이다</p>
+          <span class="absolute bottom-2 right-6 text-slate-200 text-6xl font-serif select-none">"</span>
+        </div>
+        <div class="text-center space-y-4">
+          <button id="teacher-reveal-def-btn" onclick="toggleTeacherDefinition()" class="px-5 py-3 bg-[#4a3aff] hover:bg-[#3426db] text-white font-bold rounded-2xl text-md transition-all inline-flex items-center gap-2 shadow-lg shadow-indigo-500/15">
+            <i class="fa-solid fa-circle-question"></i> <span id="reveal-btn-text">속담 뜻 확인하기</span>
+          </button>
+          <div id="teacher-proverb-definition-box" class="hidden p-6 bg-slate-50 border-2 border-indigo-200/50 rounded-3xl max-w-2xl mx-auto shadow-inner transition-all duration-300">
+            <p id="teacher-proverb-definition-text" class="text-xl md:text-3xl font-extrabold text-slate-700 text-center leading-relaxed whitespace-pre-wrap">아무리 좋은 일이라도 배가 불러야...</p>
+          </div>
+        </div>
+        <div class="flex justify-between items-center pt-2">
+          <button id="modal-prev-btn" class="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-all flex items-center gap-2">
+            <i class="fa-solid fa-chevron-left"></i> 이전 발표자
+          </button>
+          <span class="text-sm font-bold text-slate-400 bg-slate-50 px-4 py-1.5 rounded-full border border-slate-100" id="modal-index">1 / 10</span>
+          <button id="modal-next-btn" class="px-5 py-3 bg-[#4a3aff] hover:bg-[#3426db] text-white font-bold rounded-xl transition-all flex items-center gap-2">
+            다음 발표자 <i class="fa-solid fa-chevron-right"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROVERB SETTINGS MODAL -->
+  <div id="proverb-settings-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 hidden">
+    <!-- [버그수정 2] proverb-settings-card에도 opacity-0 추가 → 열릴 때 fade-in 정상 작동 -->
+    <div class="bg-white rounded-[2rem] w-full max-w-5xl shadow-2xl overflow-hidden relative transform scale-95 opacity-0 transition-all duration-300" id="proverb-settings-card">
+      <div class="bg-[#107c41] text-white px-6 py-5 flex justify-between items-center">
+        <div class="flex items-center gap-3">
+          <span class="text-3xl">📊</span>
+          <div>
+            <h3 class="text-xl font-extrabold">속담 설정판</h3>
+            <p class="text-xs text-emerald-100 mt-0.5">대괄호 [ ] 안에 원래 정답 단어를 작성하세요!</p>
+          </div>
+        </div>
+        <button onclick="closeProverbSettingsModal()" class="text-sm font-bold hover:text-emerald-200 transition-all">닫기</button>
+      </div>
+      <div class="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 text-slate-500 text-sm font-bold border-b border-slate-200">
+              <th class="py-3 px-4 w-12 text-center">NO</th>
+              <th class="py-3 px-4 w-1/2">속담 (대괄호로 빈칸 지정)</th>
+              <th class="py-3 px-4">속담의 뜻</th>
+            </tr>
+          </thead>
+          <tbody id="proverb-settings-tbody"></tbody>
+        </table>
+        <div class="flex flex-col sm:flex-row justify-between items-center gap-4 pt-4 border-t border-slate-100">
+          <div class="text-amber-600 text-xs font-semibold flex items-center gap-1.5">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            <span>💡 6개 속담 템플릿 내용이 동시 변경됩니다.</span>
+          </div>
+          <button onclick="restoreDefaultProverbs()" class="text-xs font-extrabold text-slate-400 hover:text-indigo-600 border border-slate-200 hover:border-indigo-200 rounded-lg px-3.5 py-2 transition-all">기본 속담으로 복원</button>
+        </div>
+      </div>
+      <div class="bg-slate-50 px-6 py-4 flex justify-end gap-3 border-t border-slate-100">
+        <button onclick="closeProverbSettingsModal()" class="px-5 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-xl transition-all text-sm">취소</button>
+        <button onclick="saveProverbSettings()" class="px-6 py-2.5 bg-[#107c41] hover:bg-[#0c6233] text-white font-bold rounded-xl transition-all text-sm flex items-center gap-1.5 shadow-md">
+          <i class="fa-solid fa-floppy-disk"></i> 저장 및 적용
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESET CONFIRMATION MODAL -->
+  <div id="reset-confirm-modal" class="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4 hidden">
+    <div class="bg-white rounded-3xl w-full max-w-md p-6 space-y-6 shadow-2xl">
+      <div class="text-center space-y-3">
+        <div class="w-16 h-16 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center text-3xl mx-auto"><i class="fa-solid fa-eraser"></i></div>
+        <h3 class="text-xl font-bold text-slate-800">칠판을 전부 깨끗하게 청소할까요?</h3>
+        <p class="text-slate-500 text-sm leading-relaxed">이 작업은 되돌릴 수 없습니다.<br>학생들이 제출한 모든 속담/관용어 답안이 영구히 지워집니다.</p>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <button onclick="closeResetConfirmModal()" class="py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl transition-all">취소</button>
+        <button onclick="confirmResetBoard()" class="py-3 bg-rose-500 hover:bg-rose-600 text-white font-bold rounded-xl transition-all">모두 지우기</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="bg-slate-900 text-slate-400 border-t border-slate-800 py-6 px-4">
+    <div class="max-w-4xl mx-auto text-center space-y-2">
+      <p class="text-sm font-semibold text-slate-300">초등 스마트 국어 교실 - 실시간 수업 도구 🛠️</p>
+      <p class="text-xs text-slate-500 leading-relaxed">
+        이 앱은 Firebase Firestore를 지원하여, 동일한 Firebase 앱 ID를 공유하는 다른 스마트패드와 100% 실시간 동기화됩니다.<br>
+        로컬 테스트 모드일 경우 하나의 탭에서 학생으로 제출한 뒤, 다른 탭에서 교사 화면을 띄워 확인하실 수 있습니다.
+      </p>
+    </div>
+  </footer>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, collection, onSnapshot, writeBatch, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const MY_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyA3odZNgUWbg1s0nU-YdvU_EzFdazZbS8g",
+      authDomain: "test1-435a7.firebaseapp.com",
+      projectId: "test1-435a7",
+      storageBucket: "test1-435a7.firebasestorage.app",
+      messagingSenderId: "119729477205",
+      appId: "1:119729477205:web:603c2042c57cb81db166dc",
+      measurementId: "G-DLSSX0YYVH"
+    };
+
+    // [버그수정 3] 2번 속담 title을 실제 prefix/blank/suffix와 일치하도록 수정
+    // 원본: "[백지장]도 [맞들면] 낫다" → parseProverbPattern이 "[백지장]"을 blank로 잡아버리는 문제
+    // 수정: "백지장도 [맞들면] 낫다"로 통일 (하드코딩된 prefix:"백지장도"와 일치)
+    const DEFAULT_PROVERBS = [
+      { id: 1, title: "금강산도 [식후경] 이다",          prefix: "금강산도",     blank: "식후경",  suffix: "이다",          definition: "아무리 좋고 재미있는 일이라도 배가 불러야 즐겁다" },
+      { id: 2, title: "백지장도 [맞들면] 낫다",           prefix: "백지장도",     blank: "맞들면",  suffix: "낫다",          definition: "쉬운 일이라도 서로 힘을 합하면 훨씬 가벼워진다" },
+      { id: 3, title: "티끌 모아 [태산] 이 된다",         prefix: "티끌 모아",    blank: "태산",    suffix: "이 된다",       definition: "아무리 작은 먼지라도 모이고 모이면 거대한 산이 된다" },
+      { id: 4, title: "가는 말이 [고와야] 오는 말이 곱다", prefix: "가는 말이",    blank: "고와야",  suffix: "오는 말이 곱다", definition: "내가 남에게 착하고 고운 말을 건네야 상대도 나에게 상냥해진다" },
+      { id: 5, title: "세 살 버릇 [여든] 까지 간다",      prefix: "세 살 버릇",   blank: "여든",    suffix: "까지 간다",     definition: "어릴 때 익혀둔 나쁜 습관이나 좋은 버릇은 늘그막까지 고치기 어렵다" },
+      { id: 6, title: "우물 안 [개구리] 처럼 좁게 보지 말자", prefix: "우물 안",   blank: "개구리",  suffix: "처럼 좁게 보지 말자", definition: "넓은 세상 형편은 모른 채 자기 처지만이 최고인 줄 착각하는 시야를 뜻함" }
+    ];
+
+    let currentProverbsList = JSON.parse(JSON.stringify(DEFAULT_PROVERBS));
+
+    let db = null;
+    let auth = null;
+    let isFirebaseReady = false;
+    let appId = 'classroom-proverbs-app';
+
+    let localDB = {
+      responses: {},
+      meta: { locked: false, proverbs: JSON.parse(JSON.stringify(DEFAULT_PROVERBS)) }
+    };
+    let localListeners = { responses: [], meta: [], proverbs: [] };
+
+    const initApp = async () => {
+      if (MY_FIREBASE_CONFIG) {
+        try {
+          const app = initializeApp(MY_FIREBASE_CONFIG);
+          auth = getAuth(app);
+          db = getFirestore(app);
+          appId = typeof __app_id !== 'undefined' ? __app_id : 'classroom-proverbs-app';
+
+          const isCustomUserConfig = !!MY_FIREBASE_CONFIG;
+          let authenticated = false;
+
+          if (!isCustomUserConfig && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            try {
+              await signInWithCustomToken(auth, __initial_auth_token);
+              authenticated = true;
+            } catch (tokenError) {
+              console.warn("Custom token auth failed, falling back to anonymous.", tokenError);
+            }
+          }
+          if (!authenticated) {
+            await signInAnonymously(auth);
+          }
+          isFirebaseReady = true;
+        } catch (error) {
+          console.error("Firebase init failed:", error);
+          showOfflineNotice();
+        }
+      } else {
+        showOfflineNotice();
+      }
+
+      // Window bindings
+      window.switchView = switchView;
+      window.startStudentSession = startStudentSession;
+      window.exitStudentSession = exitStudentSession;
+      window.submitProverb = submitProverb;
+      window.toggleSubmissionLock = toggleSubmissionLock;
+      window.showResetConfirmModal = showResetConfirmModal;
+      window.closeResetConfirmModal = closeResetConfirmModal;
+      window.confirmResetBoard = confirmResetBoard;
+      window.exitTeacherSession = exitTeacherSession;
+      window.openViewer = openViewer;
+      window.closeViewer = closeViewer;
+      window.onStudentInput = onStudentInput;
+      window.selectProverb = selectProverb;
+      window.toggleTeacherDefinition = toggleTeacherDefinition;
+      window.showToast = showToast;
+      window.showCustomConfirm = showCustomConfirm;
+      window.openPasswordModal = openPasswordModal;
+      window.closePasswordModal = closePasswordModal;
+      window.pressPin = pressPin;
+      window.checkPassword = checkPassword;
+      window.openProverbSettingsModal = openProverbSettingsModal;
+      window.closeProverbSettingsModal = closeProverbSettingsModal;
+      window.restoreDefaultProverbs = restoreDefaultProverbs;
+      window.saveProverbSettings = saveProverbSettings;
+
+      subscribeToProverbsConfig();
+      checkActiveStudentSession();
+    };
+
+    function showOfflineNotice() {
+      document.getElementById('firebase-notice').classList.remove('hidden');
+      isFirebaseReady = false;
+    }
+
+    // --- TOAST & CONFIRM ---
+    function showToast(message, type = 'error') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      let bgColor = 'bg-rose-500 text-white';
+      let icon = '<i class="fa-solid fa-circle-exclamation"></i>';
+      if (type === 'success') { bgColor = 'bg-emerald-500 text-white'; icon = '<i class="fa-solid fa-circle-check"></i>'; }
+      else if (type === 'warning') { bgColor = 'bg-amber-500 text-white'; icon = '<i class="fa-solid fa-triangle-exclamation"></i>'; }
+      toast.className = `${bgColor} px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-2 text-sm font-semibold transform translate-y-2 opacity-0 transition-all duration-300 pointer-events-auto`;
+      toast.innerHTML = `${icon} <span>${message}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => { toast.classList.remove('translate-y-2', 'opacity-0'); toast.classList.add('translate-y-0', 'opacity-100'); }, 10);
+      setTimeout(() => { toast.classList.add('opacity-0', 'translate-y-2'); setTimeout(() => { toast.remove(); }, 300); }, 4000);
+    }
+
+    let activeConfirmCallback = null;
+    function showCustomConfirm(message, onConfirm) {
+      activeConfirmCallback = onConfirm;
+      document.getElementById('confirm-message').innerText = message;
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+    document.getElementById('confirm-cancel-btn').onclick = function() {
+      document.getElementById('confirm-modal').classList.add('hidden');
+      activeConfirmCallback = null;
+    };
+    document.getElementById('confirm-ok-btn').onclick = function() {
+      document.getElementById('confirm-modal').classList.add('hidden');
+      if (activeConfirmCallback) activeConfirmCallback();
+      activeConfirmCallback = null;
+    };
+
+    // --- PASSWORD MODAL ---
+    // [버그수정 1] openPasswordModal: classList에서 opacity-0/scale-95 제거 후 opacity-100/scale-100 추가
+    function openPasswordModal() {
+      const modal = document.getElementById('password-modal');
+      const card = document.getElementById('password-modal-card');
+      document.getElementById('password-input').value = '';
+      // 먼저 초기 상태로 리셋한 뒤 hidden 제거
+      card.classList.remove('scale-100', 'opacity-100');
+      card.classList.add('scale-95', 'opacity-0');
+      modal.classList.remove('hidden');
+      setTimeout(() => {
+        card.classList.remove('scale-95', 'opacity-0');
+        card.classList.add('scale-100', 'opacity-100');
+      }, 20);
+    }
+
+    function closePasswordModal() {
+      const modal = document.getElementById('password-modal');
+      const card = document.getElementById('password-modal-card');
+      card.classList.remove('scale-100', 'opacity-100');
+      card.classList.add('scale-95', 'opacity-0');
+      setTimeout(() => { modal.classList.add('hidden'); }, 250);
+    }
+
+    function pressPin(num) {
+      const input = document.getElementById('password-input');
+      if (num === 'C') { input.value = input.value.slice(0, -1); }
+      else { if (input.value.length < 4) input.value += num; }
+    }
+
+    function checkPassword() {
+      const input = document.getElementById('password-input');
+      if (input.value === '1234') {
+        closePasswordModal();
+        switchView('teacher');
+        showToast("칠판 대시보드가 정상적으로 열렸습니다.", "success");
+      } else {
+        showToast("비밀번호가 틀렸습니다! 올바른 패스워드를 입력하세요.", "error");
+        input.value = '';
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      const modal = document.getElementById('password-modal');
+      if (modal && !modal.classList.contains('hidden')) {
+        if (e.key >= '0' && e.key <= '9') pressPin(e.key);
+        else if (e.key === 'Backspace') pressPin('C');
+        else if (e.key === 'Enter') checkPassword();
+        else if (e.key === 'Escape') closePasswordModal();
+      }
+    });
+
+    // --- DB UTILITIES ---
+    const getPublicCollectionRef = (collectionName) =>
+      collection(db, 'artifacts', appId, 'public', 'data', collectionName);
+    const getPublicDocRef = (collectionName, docId) =>
+      doc(db, 'artifacts', appId, 'public', 'data', collectionName, docId);
+
+    let unsubscribeResponses = null;
+    let unsubscribeMeta = null;
+    let unsubscribeStudentOwnDoc = null;
+    let unsubscribeProverbsConfig = null;
+
+    // --- VIEW MANAGEMENT ---
+    function switchView(viewId) {
+      ['home','student-login','student-workspace','teacher'].forEach(id => {
+        document.getElementById(`view-${id}`).classList.add('hidden');
+      });
+      if (viewId !== 'teacher' && unsubscribeResponses) { unsubscribeResponses(); unsubscribeResponses = null; }
+      if (viewId !== 'student-workspace' && unsubscribeMeta) { unsubscribeMeta(); unsubscribeMeta = null; }
+      if (viewId !== 'student-workspace' && unsubscribeStudentOwnDoc) { unsubscribeStudentOwnDoc(); unsubscribeStudentOwnDoc = null; }
+      const target = document.getElementById(`view-${viewId}`);
+      if (target) {
+        target.classList.remove('hidden');
+        if (viewId === 'teacher') startTeacherDashboard();
+        else if (viewId === 'student-workspace') startStudentWorkspace();
+      }
+    }
+
+    // [버그수정 3] parseProverbPattern: 대괄호가 없을 때 정의를 명확히 처리
+    function parseProverbPattern(rawText, indexId) {
+      const match = rawText.match(/^(.*?)\[([^\]]+)\](.*)$/);
+      if (match) {
+        return { id: indexId, title: rawText, prefix: match[1].trimEnd(), blank: match[2].trim(), suffix: match[3].trimStart() };
+      }
+      return { id: indexId, title: rawText, prefix: rawText, blank: "빈칸", suffix: "" };
+    }
+
+    function subscribeToProverbsConfig() {
+      const handleProverbsLoaded = (configList) => {
+        currentProverbsList = (configList && configList.length > 0)
+          ? configList
+          : JSON.parse(JSON.stringify(DEFAULT_PROVERBS));
+        const workspace = document.getElementById('view-student-workspace');
+        if (workspace && !workspace.classList.contains('hidden')) {
+          renderProverbSelector();
+          updateAnswerPanelPreview();
+        }
+      };
+
+      if (isFirebaseReady) {
+        unsubscribeProverbsConfig = onSnapshot(getPublicDocRef('meta', 'proverbs_config'), (docSnap) => {
+          handleProverbsLoaded(docSnap.exists() ? docSnap.data().list : null);
+        }, (error) => console.error("Error loading proverbs config:", error));
+      } else {
+        const listener = (configList) => handleProverbsLoaded(configList);
+        localListeners.proverbs.push(listener);
+        listener(localDB.meta.proverbs);
+        unsubscribeProverbsConfig = () => {
+          const idx = localListeners.proverbs.indexOf(listener);
+          if (idx !== -1) localListeners.proverbs.splice(idx, 1);
+        };
+      }
+    }
+
+    // --- STUDENT LOGIC ---
+    let currentStudentName = '';
+    let selectedProverbId = 1;
+
+    function checkActiveStudentSession() {
+      const saved = localStorage.getItem('class_proverb_student_name');
+      if (saved) currentStudentName = saved;
+    }
+
+    function startStudentSession() {
+      const nameInput = document.getElementById('student-name-input');
+      const name = nameInput.value.trim();
+      if (!name) { showToast("접속할 이름을 올바르게 입력해 주세요!", "warning"); return; }
+      if (name.length > 10) { showToast("이름은 10자 이내로 입력해 주세요.", "warning"); return; }
+      currentStudentName = name;
+      localStorage.setItem('class_proverb_student_name', name);
+      nameInput.value = '';
+      switchView('student-workspace');
+    }
+
+    function exitStudentSession() {
+      showCustomConfirm("정말 처음 화면으로 나가시겠습니까?\n작성 중이던 답변 내용은 칠판에 그대로 남고, 로그아웃 상태가 됩니다.", () => {
+        localStorage.removeItem('class_proverb_student_name');
+        currentStudentName = '';
+        switchView('home');
+        showToast("처음 화면으로 퇴장했습니다.", "success");
+      });
+    }
+
+    function selectProverb(proverbId) {
+      selectedProverbId = parseInt(proverbId);
+      renderProverbSelector();
+      fetchStudentCurrentAnswer();
+    }
+
+    function renderProverbSelector() {
+      const container = document.getElementById('proverb-selector-grid');
+      container.innerHTML = '';
+      currentProverbsList.forEach((prov) => {
+        const isSelected = selectedProverbId === prov.id;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.onclick = () => selectProverb(prov.id);
+        btn.className = `flex items-center gap-3 p-4 rounded-2xl border text-left transition-all duration-200 ${
+          isSelected ? 'bg-[#4a3aff] text-white border-[#4a3aff] shadow-lg shadow-indigo-500/15' : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+        }`;
+        btn.innerHTML = `
+          <span class="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-sm font-extrabold ${isSelected ? 'bg-white text-[#4a3aff]' : 'bg-indigo-50 text-[#4a3aff]'}">${prov.id}</span>
+          <span class="font-extrabold text-sm md:text-base truncate max-w-[200px]">${prov.title}</span>
+        `;
+        container.appendChild(btn);
+      });
+      updateAnswerPanelPreview();
+    }
+
+    function updateAnswerPanelPreview() {
+      const prov = currentProverbsList.find(p => p.id === selectedProverbId);
+      if (!prov) return;
+
+      document.getElementById('selected-proverb-header').innerText = `${prov.id}번 속담`;
+      const defBox = document.getElementById('proverb-definition-box');
+      if (defBox) defBox.innerText = prov.definition;
+
+      document.getElementById('interactive-prefix').innerText = prov.prefix;
+      document.getElementById('interactive-suffix').innerText = prov.suffix;
+
+      const inputVal = document.getElementById('student-blank-input').value.trim();
+      const blankSpan = document.getElementById('interactive-blank');
+
+      // [버그수정 4] 빈칸 미입력 시 "?" 표시 → 시각적으로 명확하게 안내
+      if (inputVal) {
+        blankSpan.innerText = inputVal;
+        blankSpan.classList.remove('text-slate-300', 'border-indigo-200', 'bg-indigo-50/30');
+        blankSpan.classList.add('text-[#4a3aff]', 'border-[#4a3aff]', 'bg-indigo-50');
+      } else {
+        blankSpan.innerText = '?';
+        blankSpan.classList.remove('text-[#4a3aff]', 'border-[#4a3aff]', 'bg-indigo-50');
+        blankSpan.classList.add('text-slate-300', 'border-indigo-200', 'bg-indigo-50/30');
+      }
+    }
+
+    function onStudentInput() { updateAnswerPanelPreview(); }
+
+    function startStudentWorkspace() {
+      document.getElementById('student-display-name').innerText = currentStudentName;
+      document.getElementById('student-blank-input').value = '';
+      selectedProverbId = 1;
+      renderProverbSelector();
+      subscribeToSessionMeta();
+    }
+
+    async function fetchStudentCurrentAnswer() {
+      const inputField = document.getElementById('student-blank-input');
+      const successBanner = document.getElementById('success-status-banner');
+      const submitBtnSpan = document.querySelector('#submit-btn span');
+
+      if (isFirebaseReady) {
+        try {
+          const docSnap = await getDoc(getPublicDocRef('responses', currentStudentName));
+          if (docSnap.exists()) {
+            const data = docSnap.data();
+            // [버그수정 5] Number() 명시적 변환으로 타입 불일치 방지
+            if (Number(data.proverbId) === Number(selectedProverbId)) {
+              inputField.value = data.blankAnswer || '';
+              successBanner.classList.remove('hidden');
+              submitBtnSpan.innerText = '수정 완료하기';
+            } else {
+              inputField.value = '';
+              successBanner.classList.add('hidden');
+              submitBtnSpan.innerText = '칠판으로 전송하기 🚀';
+            }
+          } else {
+            inputField.value = '';
+            successBanner.classList.add('hidden');
+            submitBtnSpan.innerText = '칠판으로 전송하기 🚀';
+          }
+        } catch (error) {
+          console.error("Error reading student file:", error);
+        }
+      } else {
+        const localData = localDB.responses[currentStudentName];
+        if (localData && Number(localData.proverbId) === Number(selectedProverbId)) {
+          inputField.value = localData.blankAnswer || '';
+          successBanner.classList.remove('hidden');
+          submitBtnSpan.innerText = '수정 완료하기';
+        } else {
+          inputField.value = '';
+          successBanner.classList.add('hidden');
+          submitBtnSpan.innerText = '칠판으로 전송하기 🚀';
+        }
+      }
+      updateAnswerPanelPreview();
+    }
+
+    async function submitProverb() {
+      const inputField = document.getElementById('student-blank-input');
+      const answer = inputField.value.trim();
+      if (!answer) { showToast("빈칸에 들어갈 알맞은 표현을 적어 주세요!", "warning"); return; }
+
+      let isLocked = false;
+      if (isFirebaseReady) {
+        const metaSnap = await getDoc(getPublicDocRef('meta', 'session_status'));
+        isLocked = metaSnap.exists() && metaSnap.data().locked;
+      } else {
+        isLocked = localDB.meta.locked;
+      }
+      if (isLocked) { showToast("선생님이 답변을 마감하여 더 이상 수정·제출할 수 없습니다.", "error"); return; }
+
+      const activeProv = currentProverbsList.find(p => p.id === selectedProverbId);
+      // [버그수정 8] prefix/suffix 앞뒤 공백 trim 후 조합 → 이중 공백 방지
+      const prefixPart = activeProv.prefix.trimEnd();
+      const suffixPart = activeProv.suffix.trimStart();
+      const fullSentence = `${prefixPart} [ ${answer} ] ${suffixPart}`.trim();
+
+      const payload = {
+        name: currentStudentName,
+        proverbId: selectedProverbId,
+        blankAnswer: answer,
+        content: fullSentence,
+        updatedAt: Date.now()
+      };
+
+      if (isFirebaseReady) {
+        try {
+          await setDoc(getPublicDocRef('responses', currentStudentName), payload);
+          document.getElementById('success-status-banner').classList.remove('hidden');
+          document.querySelector('#submit-btn span').innerText = '수정 완료하기';
+          showToast("답변이 성공적으로 칠판에 등록되었습니다!", "success");
+        } catch (error) {
+          console.error("Firebase submit error:", error);
+          showToast("네트워크 오류가 발생했습니다. 다시 시도해 주세요.", "error");
+        }
+      } else {
+        localDB.responses[currentStudentName] = payload;
+        document.getElementById('success-status-banner').classList.remove('hidden');
+        document.querySelector('#submit-btn span').innerText = '수정 완료하기';
+        showToast("시뮬레이터 칠판에 등록되었습니다!", "success");
+        notifySimulatedListeners('responses', Object.values(localDB.responses));
+      }
+    }
+
+    function subscribeToSessionMeta() {
+      const lockBanner = document.getElementById('lock-status-banner');
+      const submitBtn = document.getElementById('submit-btn');
+      const inputField = document.getElementById('student-blank-input');
+
+      const handleMetaChange = (metaData) => {
+        const locked = metaData ? metaData.locked : false;
+        if (locked) {
+          lockBanner.classList.remove('hidden');
+          inputField.disabled = true;
+          submitBtn.disabled = true;
+          submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        } else {
+          lockBanner.classList.add('hidden');
+          inputField.disabled = false;
+          submitBtn.disabled = false;
+          submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+      };
+
+      if (isFirebaseReady) {
+        const metaUnsub = onSnapshot(getPublicDocRef('meta', 'session_status'), (docSnap) => {
+          handleMetaChange(docSnap.exists() ? docSnap.data() : { locked: false });
+        }, (error) => console.error("Session meta error:", error));
+
+        const ownDocUnsub = onSnapshot(getPublicDocRef('responses', currentStudentName), (docSnap) => {
+          if (!docSnap.exists()) {
+            inputField.value = '';
+            document.getElementById('success-status-banner').classList.add('hidden');
+            document.querySelector('#submit-btn span').innerText = '칠판으로 전송하기 🚀';
+            updateAnswerPanelPreview();
+          }
+        });
+
+        unsubscribeMeta = () => { metaUnsub(); ownDocUnsub(); };
+      } else {
+        const listener = (metaData) => handleMetaChange(metaData);
+        localListeners.meta.push(listener);
+        listener(localDB.meta);
+        unsubscribeMeta = () => {
+          const idx = localListeners.meta.indexOf(listener);
+          if (idx !== -1) localListeners.meta.splice(idx, 1);
+        };
+      }
+    }
+
+    // --- TEACHER BOARD ---
+    let studentsResponses = [];
+    let selectedStudentIndex = 0;
+
+    function startTeacherDashboard() {
+      const statsText = document.getElementById('teacher-stats');
+      const emptyState = document.getElementById('blackboard-empty');
+      const studentGrid = document.getElementById('student-grid');
+
+      const renderGrid = (responsesArray) => {
+        studentsResponses = responsesArray.sort((a, b) => b.updatedAt - a.updatedAt);
+        statsText.innerText = studentsResponses.length;
+        if (studentsResponses.length === 0) {
+          emptyState.classList.remove('hidden');
+          studentGrid.classList.add('hidden');
+          studentGrid.innerHTML = '';
+        } else {
+          emptyState.classList.add('hidden');
+          studentGrid.classList.remove('hidden');
+          studentGrid.innerHTML = '';
+          studentsResponses.forEach((res, index) => {
+            const card = document.createElement('div');
+            card.className = "bg-[#fefce8] text-[#1e293b] p-6 rounded-2xl shadow-md border-b-4 border-amber-300 transform rotate-1 hover:rotate-0 hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between min-h-[140px] relative overflow-hidden group";
+            card.onclick = () => openViewer(index);
+            card.innerHTML = `
+              <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-30 transition-opacity">
+                <i class="fa-solid fa-magnifying-glass-plus text-lg"></i>
+              </div>
+              <div class="space-y-2">
+                <span class="inline-block text-[10px] uppercase tracking-wider font-extrabold px-2.5 py-0.5 bg-[#fef08a] rounded-full text-amber-800">제출완료</span>
+                <p class="text-xl font-black truncate">${res.name}</p>
+                <span class="text-xs text-indigo-500 font-bold block">${res.proverbId}번 속담</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-4 text-right"><i class="fa-solid fa-clock"></i> 바로 전</p>
+            `;
+            studentGrid.appendChild(card);
+          });
+        }
+      };
+
+      const renderMeta = (metaData) => {
+        const locked = metaData ? metaData.locked : false;
+        const lockBtn = document.getElementById('lock-toggle-btn');
+        const lockIcon = document.getElementById('lock-icon');
+        const lockText = document.getElementById('lock-text');
+        if (locked) {
+          lockBtn.className = "bg-rose-500 hover:bg-rose-600 text-white border border-rose-600 px-4 py-2.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2";
+          lockIcon.className = "fa-solid fa-lock";
+          lockText.innerText = "답변 제출 마감됨";
+        } else {
+          lockBtn.className = "bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 px-4 py-2.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2";
+          lockIcon.className = "fa-solid fa-unlock";
+          lockText.innerText = "답변 수집 중";
+        }
+      };
+
+      if (isFirebaseReady) {
+        unsubscribeResponses = onSnapshot(getPublicCollectionRef('responses'), (snapshot) => {
+          const list = [];
+          snapshot.forEach((doc) => list.push(doc.data()));
+          renderGrid(list);
+        }, (error) => console.error("Firestore responses error:", error));
+
+        unsubscribeMeta = onSnapshot(getPublicDocRef('meta', 'session_status'), (docSnap) => {
+          renderMeta(docSnap.exists() ? docSnap.data() : { locked: false });
+        }, (error) => console.error("Firestore meta error:", error));
+      } else {
+        const responseListener = (list) => renderGrid(list);
+        localListeners.responses.push(responseListener);
+        responseListener(Object.values(localDB.responses));
+
+        const metaListener = (metaData) => renderMeta(metaData);
+        localListeners.meta.push(metaListener);
+        metaListener(localDB.meta);
+
+        unsubscribeResponses = () => {
+          const idx = localListeners.responses.indexOf(responseListener);
+          if (idx !== -1) localListeners.responses.splice(idx, 1);
+        };
+        unsubscribeMeta = () => {
+          const idx = localListeners.meta.indexOf(metaListener);
+          if (idx !== -1) localListeners.meta.splice(idx, 1);
+        };
+      }
+    }
+
+    async function toggleSubmissionLock() {
+      let currentLock = false;
+      if (isFirebaseReady) {
+        const metaDoc = await getDoc(getPublicDocRef('meta', 'session_status'));
+        if (metaDoc.exists()) currentLock = metaDoc.data().locked;
+        await setDoc(getPublicDocRef('meta', 'session_status'), { locked: !currentLock });
+      } else {
+        currentLock = localDB.meta.locked;
+        localDB.meta.locked = !currentLock;
+        notifySimulatedListeners('meta', localDB.meta);
+      }
+    }
+
+    function showResetConfirmModal() { document.getElementById('reset-confirm-modal').classList.remove('hidden'); }
+    function closeResetConfirmModal() { document.getElementById('reset-confirm-modal').classList.add('hidden'); }
+
+    async function confirmResetBoard() {
+      closeResetConfirmModal();
+      if (isFirebaseReady) {
+        try {
+          const snapshot = await getDocs(getPublicCollectionRef('responses'));
+          const batch = writeBatch(db);
+          snapshot.forEach((doc) => batch.delete(doc.ref));
+          await batch.commit();
+          await setDoc(getPublicDocRef('meta', 'session_status'), { locked: false });
+          showToast("교실 칠판 보드가 완전히 초기화되었습니다.", "success");
+        } catch (error) {
+          console.error("Reset failed:", error);
+          showToast("데이터를 지우는 중 오류가 발생했습니다.", "error");
+        }
+      } else {
+        localDB.responses = {};
+        localDB.meta.locked = false;
+        notifySimulatedListeners('responses', []);
+        notifySimulatedListeners('meta', localDB.meta);
+        showToast("임시 보드가 깨끗하게 청소되었습니다.", "success");
+      }
+      closeViewer();
+    }
+
+    function exitTeacherSession() { switchView('home'); }
+
+    // --- VIEWER MODAL ---
+    // [버그수정 6] openViewer: hidden 해제 전에 초기 상태(scale-95, opacity-0)로 리셋 → 재오픈 시 애니메이션 정상 작동
+    function openViewer(index) {
+      if (index < 0 || index >= studentsResponses.length) return;
+      selectedStudentIndex = index;
+      const student = studentsResponses[selectedStudentIndex];
+      const provInfo = currentProverbsList.find(p => p.id === student.proverbId);
+
+      document.getElementById('modal-student-name').innerText = `${student.name} 학생`;
+      document.getElementById('modal-proverb-id').innerText = `${student.proverbId}번 속담 선택`;
+
+      const defBox = document.getElementById('teacher-proverb-definition-box');
+      const defText = document.getElementById('teacher-proverb-definition-text');
+      const revealBtnText = document.getElementById('reveal-btn-text');
+      if (defBox) defBox.classList.add('hidden');
+      if (revealBtnText) revealBtnText.innerText = '속담 뜻 확인하기';
+      if (defText && provInfo) defText.innerText = provInfo.definition;
+
+      const formattedContent = student.content.replace(
+        `[ ${student.blankAnswer} ]`,
+        `<span class="bg-amber-100 px-3 py-1 text-[#4a3aff] border-2 border-[#4a3aff] rounded-2xl font-black inline-block transform -rotate-1">${student.blankAnswer}</span>`
+      );
+      document.getElementById('modal-proverb-content').innerHTML = formattedContent;
+      document.getElementById('modal-index').innerText = `${selectedStudentIndex + 1} / ${studentsResponses.length}`;
+
+      const prevBtn = document.getElementById('modal-prev-btn');
+      const nextBtn = document.getElementById('modal-next-btn');
+      prevBtn.disabled = selectedStudentIndex === 0;
+      prevBtn.classList.toggle('opacity-40', selectedStudentIndex === 0);
+      prevBtn.classList.toggle('cursor-not-allowed', selectedStudentIndex === 0);
+      nextBtn.disabled = selectedStudentIndex === studentsResponses.length - 1;
+      nextBtn.classList.toggle('opacity-40', selectedStudentIndex === studentsResponses.length - 1);
+      nextBtn.classList.toggle('cursor-not-allowed', selectedStudentIndex === studentsResponses.length - 1);
+      prevBtn.onclick = () => openViewer(selectedStudentIndex - 1);
+      nextBtn.onclick = () => openViewer(selectedStudentIndex + 1);
+
+      const viewer = document.getElementById('viewer-modal');
+      const card = document.getElementById('viewer-modal-card');
+      // 재오픈 시 초기 상태로 리셋
+      card.classList.remove('scale-100', 'opacity-100');
+      card.classList.add('scale-95', 'opacity-0');
+      viewer.classList.remove('hidden');
+      setTimeout(() => {
+        card.classList.remove('scale-95', 'opacity-0');
+        card.classList.add('scale-100', 'opacity-100');
+      }, 20);
+    }
+
+    function toggleTeacherDefinition() {
+      const defBox = document.getElementById('teacher-proverb-definition-box');
+      const btnText = document.getElementById('reveal-btn-text');
+      if (!defBox) return;
+      if (defBox.classList.contains('hidden')) {
+        defBox.classList.remove('hidden');
+        if (btnText) btnText.innerText = '속담 뜻 숨기기';
+      } else {
+        defBox.classList.add('hidden');
+        if (btnText) btnText.innerText = '속담 뜻 확인하기';
+      }
+    }
+
+    // [버그수정 6] closeViewer: 닫기 후 scale-95/opacity-0 유지 → 다음 openViewer에서 리셋하므로 충돌 없음
+    function closeViewer() {
+      const viewer = document.getElementById('viewer-modal');
+      const card = document.getElementById('viewer-modal-card');
+      card.classList.remove('scale-100', 'opacity-100');
+      card.classList.add('scale-95', 'opacity-0');
+      setTimeout(() => { viewer.classList.add('hidden'); }, 250);
+    }
+
+    // --- PROVERB SETTINGS ---
+    // [버그수정 2] openProverbSettingsModal: hidden 제거 전 초기 상태 리셋
+    function openProverbSettingsModal() {
+      const modal = document.getElementById('proverb-settings-modal');
+      const card = document.getElementById('proverb-settings-card');
+      const tbody = document.getElementById('proverb-settings-tbody');
+      tbody.innerHTML = '';
+      currentProverbsList.forEach((prov) => {
+        const row = document.createElement('tr');
+        row.className = "border-b border-slate-100 hover:bg-slate-50/50 transition-all";
+        row.innerHTML = `
+          <td class="py-4 px-4 text-center font-black text-slate-400 text-sm">${prov.id}</td>
+          <td class="py-4 px-4">
+            <input type="text" data-id="${prov.id}" class="proverb-pattern-input w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold text-slate-800 text-sm" value="${prov.title}">
+          </td>
+          <td class="py-4 px-4">
+            <input type="text" data-id="${prov.id}" class="proverb-definition-input w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-600 text-sm" value="${prov.definition}">
+          </td>
+        `;
+        tbody.appendChild(row);
+      });
+
+      card.classList.remove('scale-100', 'opacity-100');
+      card.classList.add('scale-95', 'opacity-0');
+      modal.classList.remove('hidden');
+      setTimeout(() => {
+        card.classList.remove('scale-95', 'opacity-0');
+        card.classList.add('scale-100', 'opacity-100');
+      }, 20);
+    }
+
+    function closeProverbSettingsModal() {
+      const modal = document.getElementById('proverb-settings-modal');
+      const card = document.getElementById('proverb-settings-card');
+      card.classList.remove('scale-100', 'opacity-100');
+      card.classList.add('scale-95', 'opacity-0');
+      setTimeout(() => { modal.classList.add('hidden'); }, 250);
+    }
+
+    function restoreDefaultProverbs() {
+      showCustomConfirm("정말 처음 상태의 교과서 기본 속담 목록으로 복원할까요?", () => {
+        const tbody = document.getElementById('proverb-settings-tbody');
+        tbody.innerHTML = '';
+        DEFAULT_PROVERBS.forEach((prov) => {
+          const row = document.createElement('tr');
+          row.className = "border-b border-slate-100 hover:bg-slate-50/50 transition-all";
+          row.innerHTML = `
+            <td class="py-4 px-4 text-center font-black text-slate-400 text-sm">${prov.id}</td>
+            <td class="py-4 px-4">
+              <input type="text" data-id="${prov.id}" class="proverb-pattern-input w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold text-slate-800 text-sm" value="${prov.title}">
+            </td>
+            <td class="py-4 px-4">
+              <input type="text" data-id="${prov.id}" class="proverb-definition-input w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-600 text-sm" value="${prov.definition}">
+            </td>
+          `;
+          tbody.appendChild(row);
+        });
+        showToast("기본 속담 템플릿 양식을 성공적으로 복구했습니다. 저장 버튼을 누르면 적용됩니다.", "success");
+      });
+    }
+
+    async function saveProverbSettings() {
+      const patternInputs = document.querySelectorAll('.proverb-pattern-input');
+      const definitionInputs = document.querySelectorAll('.proverb-definition-input');
+      const newProverbsConfig = [];
+      let inputError = false;
+
+      patternInputs.forEach((input, index) => {
+        if (inputError) return;
+        const id = parseInt(input.getAttribute('data-id'));
+        const rawText = input.value.trim();
+        const definition = definitionInputs[index].value.trim();
+
+        if (!rawText || !definition) {
+          showToast(`${id}번 문항: 속담과 뜻 모두 입력해 주세요!`, 'warning');
+          inputError = true;
+          return;
+        }
+        if (!rawText.includes('[') || !rawText.includes(']')) {
+          showToast(`${id}번 문항: 대괄호 [ ] 기호를 사용해 빈칸 구간을 지정해 주세요!`, 'warning');
+          inputError = true;
+          return;
+        }
+        const parsed = parseProverbPattern(rawText, id);
+        parsed.definition = definition;
+        newProverbsConfig.push(parsed);
+      });
+
+      if (inputError) return;
+
+      if (isFirebaseReady) {
+        try {
+          await setDoc(getPublicDocRef('meta', 'proverbs_config'), { list: newProverbsConfig });
+          showToast("수정된 국어 속담 설정판이 전용 서버에 안전하게 적용되었습니다!", "success");
+        } catch (error) {
+          console.error("Settings save error:", error);
+          showToast("네트워크 장애로 설정을 저장하지 못했습니다.", "error");
+        }
+      } else {
+        localDB.meta.proverbs = newProverbsConfig;
+        notifySimulatedListeners('proverbs', newProverbsConfig);
+        showToast("시뮬레이터 칠판에 실시간 저장되어 즉시 적용되었습니다!", "success");
+      }
+      closeProverbSettingsModal();
+    }
+
+    function notifySimulatedListeners(type, payload) {
+      if (localListeners[type]) {
+        localListeners[type].forEach(listener => { try { listener(payload); } catch(e) {} });
+      }
+    }
+
+    window.onload = initApp;
+  </script>
+</body>
+</html>
